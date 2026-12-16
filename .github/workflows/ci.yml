@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks (full history)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.28.0/gitleaks_8.28.0_linux_x64.tar.gz | tar xz gitleaks
+          ./gitleaks git . --config .gitleaks.toml --redact --no-banner -v
+
+      - name: Shell scripts parse
+        run: for f in scripts/*.sh; do bash -n "$f" && echo "ok $f"; done
+
+      - name: ShellCheck
+        run: shellcheck -S error scripts/*.sh
+
+      - name: JSON files are valid
+        run: for f in iam/*.json workflows/*.json; do jq empty "$f" && echo "ok $f"; done
+
+      - name: Workflows carry no credential IDs
+        run: |
+          if jq -e '[.nodes[].credentials // {} | .[] | has("id")] | any' workflows/*.json; then
+            echo "A workflow export contains a credential id"; exit 1; fi
+          echo "clean"
+
+      - name: No secrets or account IDs committed
+        run: |
+          if grep -rnE 'AKIA[0-9A-Z]{16}|aws_secret_access_key' --exclude-dir=.git --exclude-dir=.github .; then
+            echo "Possible secret found"; exit 1; fi
+          if grep -rnE 'arn:aws:iam::[0-9]{12}:' --exclude-dir=.git --exclude-dir=.github .; then
+            echo "Account specific ARN found"; exit 1; fi
+          echo "clean"
+
+      - name: README images exist
+        run: |
+          missing=0
+          for p in $(grep -oE 'images/[A-Za-z0-9_./-]+\.png' README.md | sort -u); do
+            [ -f "$p" ] || { echo "missing $p"; missing=1; }
+          done
+          exit $missing
+
+      - name: No IPs, emails or home paths
+        run: |
+          if grep -rnIE '([0-9]{1,3}\.){3}[0-9]{1,3}|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.(com|net|org|io|in)\b|/home/[a-z]' --exclude-dir=.git --exclude-dir=.github --exclude-dir=docs . | grep -v '169\.254\.169\.254'; then   # EC2 metadata address is not personal data
+            echo "Possible personal data"; exit 1; fi
+          echo "clean"
+
+      - name: No stray files (every image is used)
+        run: |
+          bad=0
+          for f in $(git ls-files 'images/*.png'); do
+            grep -q "$f" README.md || { echo "unused $f"; bad=1; }
+          done
+          exit $bad

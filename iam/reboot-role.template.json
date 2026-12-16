@@ -1,0 +1,12 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "RebootOnlyTaggedDemoInstances",
+      "Effect": "Allow",
+      "Action": "ec2:RebootInstances",
+      "Resource": "arn:aws:ec2:__REGION__:__ACCOUNT__:instance/*",
+      "Condition": { "StringEquals": { "aws:ResourceTag/demo": "ops-agent" } }
+    }
+  ]
+}

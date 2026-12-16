@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.env
+.env*
+*.log
+.cookies
+.n8n-login
+node_modules/
+out/
+.DS_Store
